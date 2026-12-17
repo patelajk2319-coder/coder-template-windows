@@ -265,6 +265,7 @@ resource "aws_instance" "workspace" {
   user_data = <<-EOT
     <powershell>
     net user Administrator "${var.windows_admin_password}"
+    $env:CODER_AGENT_TOKEN = "${coder_agent.main.token}"
     ${coder_agent.main.init_script}
     </powershell>
     <persist>true</persist>
