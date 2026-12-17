@@ -1,0 +1,42 @@
+# Deploys the windows-workspace template onto an already-running Coder
+# instance. Coder itself is owned by a separate platform repo — this repo
+# never touches infra, see README Prerequisites.
+
+version: '3'
+
+dotenv: ['.env']
+
+tasks:
+
+  up:
+    desc: Full deploy — validate, then push the template
+    cmds:
+      - task: validate
+      - task: template
+
+  template:
+    desc: Push the workspace template to Coder via Terraform (coderd provider), versioned from VERSION (bump it first for a new revision)
+    cmds:
+      - bash scripts/40_deploy_template.sh
+
+  release:
+    desc: Tag and push the current VERSION as a git release (vX.Y.Z)
+    cmds:
+      - git tag "v$(cat VERSION)"
+      - git push origin "v$(cat VERSION)"
+
+  workspace:
+    desc: Provision a workspace from the template
+    vars:
+      NAME: '{{.NAME | default "dev-workspace"}}'
+    cmds:
+      - bash scripts/workspace.sh "{{.NAME}}"
+
+  validate:
+    desc: terraform fmt/validate + shellcheck
+    cmds:
+      - terraform -chdir=terraform/templates/define fmt -check -diff
+      - terraform -chdir=terraform/templates/define validate
+      - terraform -chdir=terraform/templates/register fmt -check -diff
+      - terraform -chdir=terraform/templates/register validate
+      - shellcheck scripts/*.sh scripts/lib/*.sh
