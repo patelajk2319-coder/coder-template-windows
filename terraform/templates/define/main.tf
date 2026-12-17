@@ -192,7 +192,12 @@ resource "coder_agent" "main" {
 
       $existing = wsl -l -q
       if (-not ($existing -match $distro)) {
-        $rootfsUrl = "https://cloud-images.ubuntu.com/wsl/noble/current/ubuntu-noble-wsl-amd64-wsl.rootfs.tar.gz"
+        # Canonical moved WSL image publishing off cloud-images.ubuntu.com —
+        # cdimages.ubuntu.com/ubuntu-wsl/<codename>/daily-live/current/ is the
+        # real location now. ".wsl" is just a renamed gzipped tar (Microsoft's
+        # own docs: https://learn.microsoft.com/windows/wsl/build-custom-distro)
+        # — wsl --import reads it the same as a .tar.gz, extension doesn't matter.
+        $rootfsUrl = "https://cdimages.ubuntu.com/ubuntu-wsl/noble/daily-live/current/noble-wsl-amd64.wsl"
         Invoke-WebRequest -Uri $rootfsUrl -OutFile "$env:TEMP\ubuntu-rootfs.tar.gz"
         New-Item -ItemType Directory -Force -Path "C:\WSL\$distro" | Out-Null
         wsl --import $distro "C:\WSL\$distro" "$env:TEMP\ubuntu-rootfs.tar.gz" --version 2
