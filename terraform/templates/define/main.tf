@@ -59,8 +59,8 @@ data "coder_parameter" "repo_url" {
 data "coder_parameter" "instance_size" {
   name         = "instance_size"
   display_name = "Workspace Size"
-  description  = "Windows + WSL2 + Docker need more baseline RAM than the Linux templates' tiers"
-  default      = "medium"
+  description  = "App runs directly on Windows (no WSL2/Docker) - these tiers just scale with repo/workload size"
+  default      = "small"
   type         = "string"
   mutable      = false
 
@@ -80,9 +80,9 @@ data "coder_parameter" "instance_size" {
 
 locals {
   instance_types = {
-    small  = "t3.large"
-    medium = "t3.xlarge"
-    large  = "t3.2xlarge"
+    small  = "t3.medium"
+    medium = "t3.large"
+    large  = "t3.xlarge"
   }
   instance_type = local.instance_types[data.coder_parameter.instance_size.value]
 
@@ -157,82 +157,60 @@ resource "coder_agent" "main" {
     GIT_COMMITTER_EMAIL = data.coder_workspace_owner.me.email
   }
 
-  # Blocking: the dashboard shouldn't show "ready" until WSL2 + Docker + the
-  # repo build have actually finished, not just once the agent connects.
+  # Blocking: the dashboard shouldn't show "ready" until the repo's actually
+  # cloned, dependencies installed, and the app started — not just once the
+  # agent connects.
   startup_script_behavior = "blocking"
 
-  # Staged, resumable across the reboot WSL2 enablement requires — see
-  # README "How the bootstrap works". Entirely unverified against a real
-  # instance as of writing; flagging that honestly rather than claiming
-  # this works.
+  # Runs the app directly on Windows — no containers, no WSL2. WSL2's
+  # "Virtual Machine Platform" needs nested virtualization, which AWS only
+  # exposes on bare-metal (*.metal) instance types; regular EC2 instances
+  # (t3.*, etc.) can never satisfy it, confirmed live ("Please enable the
+  # Virtual Machine Platform... ensure virtualization is enabled in the
+  # BIOS" even with the feature already on). Not worth the bare-metal cost
+  # for a Python app that has no actual OS dependency on Linux.
   startup_script = <<-EOT
     $ErrorActionPreference = "Stop"
-    # Without this, Invoke-WebRequest's progress-bar rendering makes large
-    # downloads extremely slow (a well-known PowerShell quirk, not a guess —
-    # hit this live: the 355MB rootfs sat at 0 bytes for minutes without it).
     $ProgressPreference = "SilentlyContinue"
-    $marker = "C:\coder-bootstrap-stage.txt"
     $repoDir = "C:\${local.repo_name}"
-    $distro = "Ubuntu"
 
-    function Get-Stage {
-      if (Test-Path $marker) { return (Get-Content $marker).Trim() } else { return "0" }
-    }
-
-    if ((Get-Stage) -eq "0") {
-      Write-Output "[stage 0] Enabling WSL2 (requires a reboot)..."
-      dism.exe /online /enable-feature /featurename:Microsoft-Windows-Subsystem-Linux /all /norestart
-      dism.exe /online /enable-feature /featurename:VirtualMachinePlatform /all /norestart
-      Set-Content -Path $marker -Value "1"
-      Write-Output "[stage 0] Rebooting — startup_script resumes at stage 1 once the agent reconnects."
-      Restart-Computer -Force
-      exit 0
-    }
-
-    if ((Get-Stage) -eq "1") {
-      Write-Output "[stage 1] Updating WSL2 kernel, importing $distro, installing Docker inside it..."
-      wsl --update
-      wsl --set-default-version 2
-
-      $existing = wsl -l -q
-      if (-not ($existing -match $distro)) {
-        # Canonical moved WSL image publishing off cloud-images.ubuntu.com —
-        # cdimages.ubuntu.com/ubuntu-wsl/<codename>/daily-live/current/ is the
-        # real location now. ".wsl" is just a renamed gzipped tar (Microsoft's
-        # own docs: https://learn.microsoft.com/windows/wsl/build-custom-distro)
-        # — wsl --import reads it the same as a .tar.gz, extension doesn't matter.
-        $rootfsUrl = "https://cdimages.ubuntu.com/ubuntu-wsl/noble/daily-live/current/noble-wsl-amd64.wsl"
-        Invoke-WebRequest -Uri $rootfsUrl -OutFile "$env:TEMP\ubuntu-rootfs.tar.gz"
-        New-Item -ItemType Directory -Force -Path "C:\WSL\$distro" | Out-Null
-        wsl --import $distro "C:\WSL\$distro" "$env:TEMP\ubuntu-rootfs.tar.gz" --version 2
+    function Install-IfMissing($command, $label, $url, $installerArgs) {
+      if (Get-Command $command -ErrorAction SilentlyContinue) { return }
+      Write-Output "[bootstrap] Installing $label..."
+      $installer = "$env:TEMP\$label-installer.exe"
+      Invoke-WebRequest -Uri $url -OutFile $installer
+      Start-Process $installer -ArgumentList $installerArgs -Wait
+      $env:Path = [System.Environment]::GetEnvironmentVariable("Path", "Machine") + ";" + [System.Environment]::GetEnvironmentVariable("Path", "User")
+      if (-not (Get-Command $command -ErrorAction SilentlyContinue)) {
+        throw "$label install did not put '$command' on PATH"
       }
-
-      wsl -d $distro -u root -- bash -c "command -v docker || curl -fsSL https://get.docker.com | sh"
-      wsl -d $distro -u root -- bash -c "service docker status >/dev/null 2>&1 || service docker start"
-
-      Set-Content -Path $marker -Value "2"
     }
 
-    if ((Get-Stage) -eq "2") {
-      Write-Output "[stage 2] Cloning repo and building via Docker inside WSL2..."
+    Install-IfMissing git "git" "https://github.com/git-for-windows/git/releases/download/v2.47.1.windows.1/Git-2.47.1-64-bit.exe" "/VERYSILENT /NORESTART"
+    Install-IfMissing python "python" "https://www.python.org/ftp/python/3.13.1/python-3.13.1-amd64.exe" "/quiet InstallAllUsers=1 PrependPath=1"
 
-      # WSL2's default NAT networking forwards a port a process inside it
-      # listens on to localhost on the Windows host automatically — no
-      # netsh portproxy rule needed for `coder port-forward` to reach it.
-      $wslRepoDir = "/root/${local.repo_name}"
-      $cloneCmd = "if [ ! -d $wslRepoDir/.git ]; then rm -rf $wslRepoDir; git clone --depth=1 ${data.coder_parameter.repo_url.value} $wslRepoDir; else git -C $wslRepoDir pull --ff-only || echo '[warn] local changes, skipped pull'; fi"
-      wsl -d $distro -u root -- bash -c "$cloneCmd"
-      wsl -d $distro -u root -- bash -c "cd $wslRepoDir && docker build -t api-python:latest . && (docker rm -f api-python-demo 2>/dev/null || true) && docker run -d --name api-python-demo -p 8000:8000 api-python:latest"
-
-      Set-Content -Path $marker -Value "done"
-      Write-Output "[stage 2] Done — app running at http://localhost:8000/docs on this instance."
+    Write-Output "[bootstrap] Cloning ${data.coder_parameter.repo_url.value}..."
+    if (Test-Path "$repoDir\.git") {
+      git -C $repoDir pull --ff-only
+    } else {
+      git clone --depth=1 ${data.coder_parameter.repo_url.value} $repoDir
     }
+    if ($LASTEXITCODE -ne 0) { throw "git clone/pull failed (exit $LASTEXITCODE)" }
+
+    Write-Output "[bootstrap] Installing Python dependencies..."
+    pip install --quiet -r "$repoDir\requirements.txt"
+    if ($LASTEXITCODE -ne 0) { throw "pip install failed (exit $LASTEXITCODE)" }
+
+    Write-Output "[bootstrap] Starting the app..."
+    Start-Process powershell -WindowStyle Hidden -ArgumentList "-Command", "cd '$repoDir'; uvicorn main:app --host 0.0.0.0 --port 8000 *> C:\app.log"
+
+    Write-Output "[bootstrap] Done — app running at http://localhost:8000 on this instance."
   EOT
 
   metadata {
-    display_name = "Bootstrap stage"
-    key          = "bootstrap_stage"
-    script       = "powershell -Command \"if (Test-Path C:\\coder-bootstrap-stage.txt) { Get-Content C:\\coder-bootstrap-stage.txt } else { 'not started' }\""
+    display_name = "App status"
+    key          = "app_status"
+    script       = "powershell -Command \"if (Get-NetTCPConnection -LocalPort 8000 -State Listen -ErrorAction SilentlyContinue) { 'running' } else { 'stopped' }\""
     interval     = 30
     timeout      = 5
   }
@@ -249,8 +227,8 @@ resource "coder_agent" "main" {
 # ── EC2 instance ───────────────────────────────────────────────────────────────
 # Persists across stop/start (see aws_ec2_instance_state below) — unlike the
 # Linux templates' kubernetes_pod, this is NOT gated by start_count. Destroying
-# it (and re-doing the whole WSL2/Docker bootstrap) only happens on workspace
-# delete, not on every stop/start.
+# it (and re-cloning/re-installing) only happens on workspace delete, not on
+# every stop/start.
 
 resource "aws_instance" "workspace" {
   ami                    = data.aws_ssm_parameter.windows_ami.value
@@ -260,8 +238,8 @@ resource "aws_instance" "workspace" {
   iam_instance_profile   = var.instance_profile_name
 
   root_block_device {
-    volume_size = 150   # Windows + WSL2 + Docker images — the Linux templates'
-    volume_type = "gp3" # lesson (10Gi was too tight) sized up front, not hit again.
+    volume_size = 60 # Windows + Python + a cloned repo — well under the default 30GB, sized up for headroom.
+    volume_type = "gp3"
   }
 
   tags = {

@@ -46,11 +46,10 @@ trap 'rm -f "${BUILD_LOG}"' EXIT
 
 if coder create "${WORKSPACE_NAME}" \
   --template windows-workspace \
-  --parameter instance_size=medium \
+  --parameter instance_size=small \
   --parameter repo_url="${WORKSPACE_REPO}" \
   --yes >"${BUILD_LOG}" 2>&1; then
   echo "[info] Workspace '${WORKSPACE_NAME}' created"
-  echo "[info] First boot takes a while — WSL2 enablement needs a reboot, see README"
 else
   echo "[error] Workspace creation failed — full output:" >&2
   cat "${BUILD_LOG}" >&2
