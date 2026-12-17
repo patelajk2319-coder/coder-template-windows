@@ -188,6 +188,7 @@ resource "coder_agent" "main" {
 
     Install-IfMissing git "git" "https://github.com/git-for-windows/git/releases/download/v2.47.1.windows.1/Git-2.47.1-64-bit.exe" "/VERYSILENT /NORESTART"
     Install-IfMissing python "python" "https://www.python.org/ftp/python/3.13.1/python-3.13.1-amd64.exe" "/quiet InstallAllUsers=1 PrependPath=1"
+    Install-IfMissing code "vscode" "https://code.visualstudio.com/sha/download?build=stable&os=win32-x64" "/VERYSILENT /NORESTART /MERGETASKS=!runcode,addtopath"
 
     Write-Output "[bootstrap] Cloning ${data.coder_parameter.repo_url.value}..."
     if (Test-Path "$repoDir\.git") {

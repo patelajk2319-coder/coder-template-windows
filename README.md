@@ -30,11 +30,15 @@ Platform... ensure virtualization is enabled in the BIOS" even with the
 Windows feature already on, on a `t3.xlarge`). Not worth the bare-metal cost
 for an app with no real OS dependency on Linux, so `startup_script` instead:
 
-1. Installs git and Python if missing (silent installers, downloaded directly
-   — no winget/Microsoft Store, which aren't reliably available on this AMI).
+1. Installs git, Python, and VS Code if missing (silent installers,
+   downloaded directly — no winget/Microsoft Store, which aren't reliably
+   available on this AMI).
 2. Clones (or pulls) the repo to `C:\<repo-name>`.
 3. `pip install`s its `requirements.txt`.
 4. Starts `uvicorn main:app --host 0.0.0.0 --port 8000` in a detached process.
+
+VS Code is ready to use the moment you RDP in — open it from the Start menu,
+or `code C:\<repo-name>` from a terminal.
 
 No reboot needed, so there's no multi-stage resume logic — the whole thing
 runs start-to-finish in one `startup_script` pass. `coder port-forward
