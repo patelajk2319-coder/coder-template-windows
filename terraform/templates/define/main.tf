@@ -167,6 +167,10 @@ resource "coder_agent" "main" {
   # this works.
   startup_script = <<-EOT
     $ErrorActionPreference = "Stop"
+    # Without this, Invoke-WebRequest's progress-bar rendering makes large
+    # downloads extremely slow (a well-known PowerShell quirk, not a guess —
+    # hit this live: the 355MB rootfs sat at 0 bytes for minutes without it).
+    $ProgressPreference = "SilentlyContinue"
     $marker = "C:\coder-bootstrap-stage.txt"
     $repoDir = "C:\${local.repo_name}"
     $distro = "Ubuntu"
