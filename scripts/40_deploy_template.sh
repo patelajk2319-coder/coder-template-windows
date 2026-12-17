@@ -29,6 +29,7 @@ set +a
 : "${PROVISIONER_TAG:?PROVISIONER_TAG must be set in .env — this template needs the team provisioner EC2 IAM role}"
 : "${VPC_ID:?VPC_ID must be set in .env}"
 : "${SUBNET_ID:?SUBNET_ID must be set in .env}"
+: "${WINDOWS_ADMIN_PASSWORD:?WINDOWS_ADMIN_PASSWORD must be set in .env}"
 
 require_coder_reachable
 
@@ -57,6 +58,7 @@ terraform -chdir="${TF_DIR}" apply \
   -var="provisioner_tag=${PROVISIONER_TAG}" \
   -var="vpc_id=${VPC_ID}" \
   -var="subnet_id=${SUBNET_ID}" \
+  -var="windows_admin_password=${WINDOWS_ADMIN_PASSWORD}" \
   -auto-approve
 
 echo ""

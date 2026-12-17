@@ -50,3 +50,9 @@ variable "subnet_id" {
   description = "Team VPC private subnet ID to launch the workspace instance into"
   type        = string
 }
+
+variable "windows_admin_password" {
+  description = "Local Administrator password set on each workspace instance (no key pair, so AWS's own password-retrieval can't decrypt anything) — for RDP"
+  type        = string
+  sensitive   = true
+}

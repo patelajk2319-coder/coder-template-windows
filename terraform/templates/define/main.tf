@@ -1,11 +1,7 @@
 # This is the workspace template itself — run by Coder's own provisioner
 # on every build, never by you directly. Registered with the control
 # plane via ../register (`task template`).
-#
-# Unlike the macOS template, this is a normal Coder-managed resource —
-# Windows carries no equivalent of Apple's hardware restriction, so Coder
-# provisions real EC2 compute directly. Full start/stop/restart lifecycle
-# applies, unlike the external-agent macOS workspace.
+
 
 terraform {
   required_version = ">= 1.5.0"
@@ -30,6 +26,14 @@ variable "vpc_id" {
 
 variable "subnet_id" {
   type = string
+}
+
+# No key pair on the instance (below), so AWS's own password-retrieval
+# mechanism (aws ec2 get-password-data) can't decrypt anything — set a known
+# local Administrator password directly instead, for RDP.
+variable "windows_admin_password" {
+  type      = string
+  sensitive = true
 }
 
 # ── Workspace parameters ───────────────────────────────────────────────────────
@@ -253,6 +257,7 @@ resource "aws_instance" "workspace" {
 
   user_data = <<-EOT
     <powershell>
+    net user Administrator "${var.windows_admin_password}"
     ${coder_agent.main.init_script}
     </powershell>
     <persist>true</persist>
