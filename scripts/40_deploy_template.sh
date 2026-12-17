@@ -30,6 +30,7 @@ set +a
 : "${VPC_ID:?VPC_ID must be set in .env}"
 : "${SUBNET_ID:?SUBNET_ID must be set in .env}"
 : "${WINDOWS_ADMIN_PASSWORD:?WINDOWS_ADMIN_PASSWORD must be set in .env}"
+: "${INSTANCE_PROFILE_NAME:?INSTANCE_PROFILE_NAME must be set in .env}"
 
 require_coder_reachable
 
@@ -59,6 +60,7 @@ terraform -chdir="${TF_DIR}" apply \
   -var="vpc_id=${VPC_ID}" \
   -var="subnet_id=${SUBNET_ID}" \
   -var="windows_admin_password=${WINDOWS_ADMIN_PASSWORD}" \
+  -var="instance_profile_name=${INSTANCE_PROFILE_NAME}" \
   -auto-approve
 
 echo ""

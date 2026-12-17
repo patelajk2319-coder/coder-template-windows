@@ -17,6 +17,7 @@ locals {
     { name = "vpc_id", value = var.vpc_id },
     { name = "subnet_id", value = var.subnet_id },
     { name = "windows_admin_password", value = var.windows_admin_password },
+    { name = "instance_profile_name", value = var.instance_profile_name },
   ]
 }
 

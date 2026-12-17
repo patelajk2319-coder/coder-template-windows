@@ -56,3 +56,8 @@ variable "windows_admin_password" {
   type        = string
   sensitive   = true
 }
+
+variable "instance_profile_name" {
+  description = "SSM Session Manager instance profile — coder-demo-eks's terraform/cluster/team-provisioner, output windows_workspace_instance_profile_name"
+  type        = string
+}

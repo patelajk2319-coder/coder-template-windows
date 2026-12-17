@@ -36,6 +36,12 @@ variable "windows_admin_password" {
   sensitive = true
 }
 
+# SSM Session Manager access — coder-demo-eks's
+# terraform/cluster/team-provisioner/windows_instance_profile.tf.
+variable "instance_profile_name" {
+  type = string
+}
+
 # ── Workspace parameters ───────────────────────────────────────────────────────
 
 data "coder_workspace" "me" {}
@@ -242,6 +248,7 @@ resource "aws_instance" "workspace" {
   instance_type          = local.instance_type
   subnet_id              = var.subnet_id
   vpc_security_group_ids = [aws_security_group.workspace.id]
+  iam_instance_profile   = var.instance_profile_name
 
   root_block_device {
     volume_size = 150   # Windows + WSL2 + Docker images — the Linux templates'
